@@ -1,0 +1,46 @@
+\section{介绍}
+% \begin{table}[h]
+% \centering
+% \begin{tabular}{p{4.7cm} p{10cm} c}
+% \hline
+% \textbf{Full name} & \textbf{Description} & \textbf{Proof} \\
+% \hline
+% Reversibility of Encryption & Decryption is done in the same way. & $\checkmark$ \\
+% \hline
+% Unique Keystream Generation & The ``s'' should be unpredictable, but it is perfectly acceptable to generate both ``'' and ``s'' uniquely each time. & $\checkmark$ \\
+% \hline
+% Block Uniqueness & A 32-bit initial counter. This can be set to any number, but will usually be zero or one. It makes sense to use one if we use the zero block for something else, such as generating a one-time authenticator key. & $\checkmark$ \\
+% \hline
+% Result Uniqueness & When the generated encryption results differ, it is always due to randomness, caused by different input messages or counter values. & $\checkmark$ \\
+% \hline
+% Key Irrecoverability & It is computationally infeasible to effectively derive the original key within a specified amount of time, even when the ciphertext and its corresponding plaintext are known. & $\times$ \\
+% \hline
+% Side-Channel Vulnerabilities & The algorithms presented here were designed to be easy to implement in constant time to avoid side-channel vulnerabilities. The operations used in ChaCha20 are all additions, XORs, and fixed rolls. All of these can and should be implemented in constant time. & $\times$ \\
+% \hline
+% One-Time Key Usage & The security of Poly1305 is based on the assumption that each key is used only once. Specifically, a unique one-time key is derived for each message using a nonce and the main secret key. & $\times$ \\
+% \hline
+% \end{tabular}
+% \end{table}
+
+
+在网络通信中，协议实现的正确性决定了系统间的互操作性与整体安全性。为了确保不同系统能够可靠协作，协议实现必须严格遵循标准。传输层安全协议（Transport Layer Security，TLS）\cite{rfc2446tls10,rfc4346tls11,rfc5246tls12,rfc8446tls13} 作为目前互联网中应用最广泛的安全通信协议，其最新版本为 TLS 1.3。TLS 协议提供了丰富的可配置项，其中握手协议在身份验证、参数协商以及共享密钥材料的推导过程中发挥着重要作用。作为一种有状态的安全协议，TLS 握手过程依赖状态机来跟踪协议的执行进程，并通过客户端与服务器的交互来协商相关参数，从而建立安全通道。这些协商参数既包括必选项（如协议版本、密钥交换模式和加密套件），也包括若干可选功能（如客户端认证方式、0-RTT握手机制等）。不同的参数组合会影响握手流程的具体顺序，使得 TLS 握手状态机在保持灵活性的同时也增加了实现的复杂性。
+
+% 在 TLS 1.3 标准正式发布之前，学术界和工业界已对协议进行了多轮深入分析，其中包括对握手状态机的研究。然而，现有研究主要集中在协议设计层面，对于实际实现是否完全符合标准规范仍缺乏系统性的验证。这一缺口使得协议实现一致性验证成为一个重要而紧迫的研究问题。
+
+OpenSSL \cite{openssl} 凭借功能全面、兼容性强以及长期的社区维护，已成为最为主流的 TLS/SSL 协议实现之一，被广泛部署在各类操作系统和应用软件中。其他TLS实现，如s2n'tls \cite{s2ntls}、GnuTLS\cite{gnutls}、BoringSSL\cite{boringssl}、MbedTLS\cite{mbedtls}等通常针对特定应用场景进行了定制化，仅保留部分核心功能，其握手状态机设计也相对简化。
+
+% 对应的安全事件包括 CVE-2014-0224、CVE-2014-6321、CVE-2015-0204 和 CVE-2015-0205 等。
+然而，从自然语言标准到具体编程实现的转化过程通常依赖开发人员的经验与理解，这一过程极易引入实现错误。当握手状态机偏离标准规范时，可能引发严重的安全漏洞，例如 Triple Handshake 攻击 \cite{triple}、SMACK \cite{smack}以及 Skip 与 Early CCS 攻击 \cite{skip}。然而，上述攻击大多依赖人工审查或模糊测试发现，这些方法仅能覆盖 TLS 握手状态机中的部分可选功能和执行路径。尽管在实践中非常有效，但与实现完整、系统化的验证仍存在较大差距。鉴于 OpenSSL 的广泛应用，对其 TLS 1.3 握手状态机实现与标准规范之间的一致性进行验证显得尤为必要。
+
+状态机学习方法主要分为主动学习和被动学习，目前已有多项研究将其应用于 TLS，Qucik等协议实现的安全分析 \cite{skip,dtls,dtls2023,quick}，以发现潜在问题。然而，这些研究大多集中于握手阶段，对于握手后的消息（如后握手认证 Post-Handshake Authentication、密钥更新KeyUpdate 等）尚未进行系统的验证。这主要是由于当前 OpenSSL 及其他主流实现不再支持通过命令方式主动触发这些握手后消息，同时现有自动化测试工具在覆盖握手后流程方面能力有限。此外，现有研究普遍采用跨实现对比的方法，即对多个 TLS 实现的状态机进行学习并比较差异。该方法在处理相对简单的握手流程时效果显著，但也存在局限：许多 TLS 实现并未完整覆盖标准中定义的所有状态机分支，这使得仅依赖实现间的对比难以全面揭示实现与标准描述之间的差异。
+
+也有部分研究尝试验证实现与标准文档之间的一致性。例如，一些工作针对 OpenSSL 中的单个密码算法如 SHA-3 \cite{sha3} 及基于 SHA-256 的 HMAC \cite{sha256} 进行了验证；Chudnov 等人在 Amazon s2n \cite{amazon_s2n} 项目中对 TLS 1.2 和 TLS 1.3 的握手状态机进行了验证\cite{s2nverify}；Guan 等人则分析了 OpenSSL 中 TLS 1.3 握手状态机的实现\cite{guan2025formally}。Okano, Kozo et al.验证了Java 程序中 equals 与 hashCode 方法的一致性\cite{javahash}。这类方法通常要求研究者手动将 C 代码建模为 Cryptol \cite{2007Cryptol}规范，并编写 SAW \cite{2013SAW}脚本进行一致性验证，这一过程往往复杂且耗时。相比之下，我们的方法基于状态机学习，能够自动提取 OpenSSL 实现中的状态转移序列，并与标准规范进行一致性比对，从而避免了繁琐的人工建模工作，显著降低了验证复杂度。
+
+系统性地验证 OpenSSL 实现中 TLS 1.3 握手状态机是否符合标准文档的描述具有挑战性。首先，TLS 1.3 的相关规范分散于超过 160 页的标准文档中，需从中梳理并提取所有可能影响状态机行为的协商参数选项。其次，现有的状态机学习工具通常不支持握手完成后消息的自动发送与识别—例如后握手认证（Post-Handshake Authentication）与密钥更新（KeyUpdate）等流程，因此需要对工具进行扩展以实现全面覆盖。最后，为了实现对协议实现的有效且系统性的验证，需要生成所有有效的协商参数组合，每组参数同时作为 RFC 模型和 OpenSSL 模型的输入，并对由此生成的状态转移序列进行对比分析。
+
+% 介绍tls协议，最新的是tls13协议，它包含多种可配置项，TLS 中的握手协议在身份验证、参数协商和共享密钥材料推导中发挥着重要作用。作为一种有状态的安全协议，TLS 握手协议依靠状态机来跟踪协议进程，并最终通过客户端和服务器之间协商的参数建立安全通道。TLS 握手的协商
+% 参数包括必选项、，如支持的版本、密钥交换模式和对称加密密码套件；以及可选功能，如客户端验证模式，以及是否发送密钥和初始化向量更新通知。这些参数的组合控制着握手协议中交换信息的顺序，并使 TLS 握手状态机器更加灵活，但也更加复杂。tls13在其标准发布前已经被进行了多轮的形式化分析，包括对其握手状态机的分析，然而其实现是否符合标准目前的分析还较为有限。
+% 网络协议实施必须符合其标准，以确保不同系统之间的互操作性，并避免安全漏洞。这对于一个广泛实施部署的协议更是如此
+
+
+

@@ -1,0 +1,75 @@
+\section{结果}
+在本节中，我们展示对 OpenSSL TLS~1.3 握手状态机实现的验证结果。实验在一台配备 80 核 Intel\textsuperscript{\textregistered} Xeon\textsuperscript{\textregistered} 处理器与 512\,GB 内存的 Dell Precision 7920 塔式工作站上完成。在多线程环境下，状态机学习过程耗时约 4 小时，RFC 模型结果的生成约需 30 分钟，RFC 与 OpenSSL 模型之间的等价性验证则在不到 2 分钟内即可完成。
+
+\subsection{等价验证结果}
+% 我们分别生成了客户端和服务端在 TLS 1.3 协议下的状态转移序列：RRF C−C、RRF C−S、ROSSL−C 和 ROSSL−S。上述四类状态转移序列在每一种协商参数组合下均覆盖了 768 个有效参数值。对于客户端等价性验证，我们比较 RRF C−C 与 ROSSL−C 在相同参数组合下生成的状态转移序列；对于服务端等价性验证，则比较 RRF C−S 与 ROSSL−S 的结果。表 III 总结了两类验证中出现差异的情况及其对应的参数值。结果表明，在客户端，有 408 种参数组合下两类状态转移序列不一致；在服务端，这一数字为 448。而在其余场景下，双方生成的状态转移序列保持一致 \ref{tab:table2}。
+
+在模型实例化与执行完成后，我们基于所得的四组状态转移序列 $R^{RFC}_C$、$R^{RFC}_S$、$R^{OpenSSL}_C$ 和 $R^{OpenSSL}_S$ 展开等价性验证。在每一种协商参数组合下，这四类状态转移序列均覆盖 768 个有效参数取值。对于客户端等价性验证，我们比较 $R^{RFC}_C$ 与$R^{OpenSSL}_C$ 在相同参数组合下生成的状态转移序列；而对于服务端等价性验证，则比较 $R^{RFC}_S$ 与 $R^{OpenSSL}_S$ 的结果。表~\ref{tab:table2} 总结了两类验证中出现差异的情况及其对应的协商参数。结果表明，在客户端共有 408 种参数组合下两类状态转移序列不一致；在服务端，这一数值为 192。而在其余场景中，双方生成的状态转移序列保持一致。
+
+
+% \begin{table}[htbp]
+% \centering
+% \caption{Comparison results of handshake state transition sequences}
+% \label{tab:table2}
+% \setlength{\tabcolsep}{4pt}
+% \resizebox{1.0\textwidth}{!}{%
+% \begin{tabular}{c l l}
+% \hline
+% \texttt{Location} & \texttt{Negotiation Parameter Value} & \texttt{Affected Count} \\
+% \hline
+% \multirow{2}{*}{Client} & $\mathrm{psk\_mode = On \wedge new\_session\_ticket = On}$ & 120 \\      
+% & $\mathrm{empty\_cert=on \wedge (pha=on \vee cert\_req=on)}$ & 288 (72 overlap cases) \\ 
+% \hline
+% \multirow{2}{*}{Server} & $\mathrm{psk\_mode = On \wedge new\_session\_ticket = On}$ & 64 \\ 
+% & $\mathrm{early\_data = Off  \vee (early\_data = On \wedge ext.early\_data = Off)}$ & 384 cases(128 overlap cases) \\
+% \hline
+% \end{tabular}%
+% }
+% \end{table}
+
+\begin{table}[htbp]
+\centering
+\caption{Comparison results of handshake state transition sequences}
+\label{tab:table2}
+\setlength{\tabcolsep}{4pt}
+\resizebox{1.0\textwidth}{!}{%
+\begin{tabular}{c l l}
+\hline
+\textbf{Location} & \textbf{Negotiation Parameter Value} & \textbf{Affected Count} \\
+\hline
+\multirow{2}{*}{Client} & $\mathrm{psk\_mode = On \wedge new\_session\_ticket = On}$ & 192 (72 overlap cases) \\      
+& $\mathrm{empty\_cert=on \wedge (post\_handshake\_auth=On \vee cert\_request=On)}$ & 216 \\ 
+\hline
+Server & $\mathrm{psk\_mode = On \wedge new\_session\_ticket = On}$ & 192 (1/4 cases) \\ 
+\hline
+\end{tabular}%
+}
+\end{table}
+
+(1) 客户端模型差异：当协商参数\texttt{psk\_mode = On} 且 \texttt{new\_session\_ticket = On} 时，RFC 模型与 OpenSSL 模型在客户端表现不同，即客户端与服务端协商使用基于 PSK 的握手模式，并同意启用 \texttt{new\_session\_ticket} 机制。这种不匹配影响了所有协商参数组合的 $1/4$，总共 192 个情况。
+
+启用基于 PSK 的握手模式允许客户端与服务端重用之前完整握手中协商的初始密钥材料。如果客户端和服务端同意使用 \texttt{new\_session\_ticket} 机制，在握手结束时，服务端会向客户端发送 \texttt{NewSessionTicket} 消息，其中包括：1) 用于后续握手 PSK 派生的 \texttt{ticket\_nonce}；2) 限制票据有效期的 \texttt{ticket\_lifetime}，最长可达 604800 秒（约 7 天）；3) \texttt{max\_early\_data\_size}，定义使用该票据可保护的 0-RTT 数据的最大数量。
+
+然而，标准中上述限制仅规定了单个票据的有效期和保护范围。标准未限制客户端在一次握手中可接收 \texttt{NewSessionTicket} 消息的数量上限，这可能导致客户端实现遭受拒绝服务攻击。恶意服务器可诱导客户端建立 TLS 连接，并同意启用 \texttt{new\_session\_ticket} 机制，然后在握手会话中发送大量 \texttt{NewSessionTicket} 消息。我们检查 OpenSSL TLS~1.3 服务端实现的源码发现，可发送的\texttt{NewSessionTicket} 消息数量上限为无符号长整型的最大值。
+% 我们将该问题上报给 OpenSSL 社区，社区回复指出，虽然服务器发送的会话票据数量没有限制，但客户端仅使用最新票据与当前会话关联，先前接收的票据要么被丢弃，要么受缓存容量限制，因此该情况仅影响握手状态机层面，而对应用层无影响，因此不会造成安全风险。
+
+
+在第二类不匹配中，当协商参数设置为 \texttt{post\_handshake\_auth=On} 或 \texttt{cert\_req=On} 且 \texttt{empty\_cert=On} 时，TLS 标准允许客户端在 \texttt{Certificate} 消息中发送空证书链，服务器可以选择接受或中止握手。我们的 TLS 模型对此情形进行了显式抽象，将其单独表示为 \texttt{Empty\_Cert}，并假设此时不再触发后续的 \texttt{CertificateVerify} 消息。相比之下，OpenSSL 实现并未区分空证书，而是将其与普通 \texttt{Certificate} 消息统一处理：若证书链为空，则视为空链；若包含证书，则继续进行常规验证。只要最终验证未失败，握手即可继续。因此，两者在语义层面的主要差异在于，模型显式排除了 \texttt{CertificateVerify} 消息，而实现采用一体化处理方式，将空证书纳入常规验证框架中，这种差异并不会造成安全问题。
+
+
+(2) 服务端模型差异： RFC 与 OpenSSL 状态机在两种场景下表现不同。第一种不匹配发生在协商参数中 \texttt{psk\_mode = On} 且 \texttt{new\_session\_ticket = On} 的情况，即服务端在执行基于 PSK 的握手时允许使用会话票证机制。标准并未明确限制如果在基于 PSK 的握手中再次启用 \texttt{new\_session\_ticket}，服务端可发送的消息数量上限。与客户端不同，服务端是 \texttt{NewSessionTicket} 消息的发送方。在基于 PSK 的握手中，未限制消息发送数量不会影响服务端功能，因此 OpenSSL 中不存在漏洞。
+
+
+第二种不匹配发生在协商参数中 \texttt{early\_data = Off} 或 \texttt{early\_data = On} 且 \texttt{ext\_early\_data = Off} 的情况，即客户端与服务端在此次握手中协商关闭 0-RTT Early data，或者双方同意开启 0-RTT Early data，但服务端由于解析错误等原因拒绝接收数据。在 OpenSSL 服务端实现中，为了方便，在收到客户端 \texttt{Finished} 消息后，状态机会统一从 \texttt{ST\_SW\_FINISHED} 状态转移到 \texttt{ST\_EARLY\_DATA} 状态，但标准中并未如此描述。对于不要求 \texttt{END\_OF\_EARLY\_DATA} 的场景，状态机应保持在当前 \texttt{ST\_SW\_FINISHED} 状态以处理来自客户端的 \texttt{CERTIFICATE} 或 \texttt{FINISHED} 消息，而不是转移到 \texttt{ST\_EARLY\_DATA}。在这些受影响的场景中，OpenSSL 服务端实现需要额外进行一次状态转移，这可能增加握手协议处理时间。然而，这种不匹配行为不会影响 OpenSSL TLS~1.3 握手的功能，也不会导致安全漏洞。
+
+
+\subsection{建议}
+(1) 在标准中进行明确的定义：我们建议标准应当明确限制在同一连接中一次性发送和复用的 \texttt{NewSessionTicket} 数量。标准中的模糊定义导致状态机实现缺乏清晰的指导。服务器签发的 \texttt{NewSessionTicket} 在加密上将新连接的安全上下文绑定到原始连接，但对于服务器一次性签发的 \texttt{NewSessionTicket} 数量以及在同一连接中签发的 \texttt{NewSessionTicket} 总数量，缺乏限制，从而无法避免因数量过多（例如一次性发放数以万计）带来的潜在风险。
+
+(2) 在实现中对循环次数设置具体限制：
+我们建议开发者在实现状态机时，应仔细检查是否存在同类消息被重复接收或发送的场景，并为其设定限制。作为控制握手操作顺序和逻辑的核心组件，状态机有责任明确规定循环次数的上限，而不是将其交由应用层决定。尽管客户端的资源和计算能力足以支持缓存和处理数千甚至数万条握手消息，但在实际应用中，可以在状态机中明确限定消息（例如 \texttt{NewSessionTicket}）的数量上限。
+
+
+
+
+

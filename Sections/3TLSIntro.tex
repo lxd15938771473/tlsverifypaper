@@ -1,0 +1,84 @@
+\section{tls1.3握手状态机}
+
+{\fontseries{l}\selectfont 这是变细的文字}
+在本节中，我们首先讨论 TLS 1.3 握手状态机的协商参数，然后说明客户端和服务器在不同握手模式下交换的握手消息。此外，我们还展示了完整的 TLS 1.3 握手状态机。
+
+\subsection{协商参数}
+TLS 握手状态转移轨迹的选择取决于客户端和服务器之间协商的功能，这些功能被记录为握手状态机中的协商参数值。我们总结了影响状态机运行的 10 个协商参数。当某一参数被设置为\texttt{On} 时，相应机制在握手中被激活；若为\texttt{Off}，则该机制被禁用。这些协商参数对状态机的影响如表\ref{tab:table1}所示。
+
+\begin{table}[htbp]
+\centering
+\caption{TLS 1.3 握手标志与说明}
+\label{tab:table1}
+\begin{tabular}{p{0.30\textwidth}p{0.70\textwidth}}
+\hline
+\textbf{Full name} & \textbf{Description} \\
+\hline
+hello\_retry\_request &
+Client: On if \texttt{HelloRetryRequest} is received first; otherwise Off. 
+Server: indicates whether to send \texttt{HelloRetryRequest} for retransmission of \texttt{ClientHello}. \\
+\hline
+middlebox\_compatibility &
+Indicates if \texttt{ChangeCipherSpec} is sent for compatibility (no longer a handshake message in TLS~1.3). \\
+\hline
+psk\_mode &
+Indicates whether the PSK-based handshake mode is used (no exchange of \texttt{Certificate} and \texttt{CertificateVerify}). \\
+\hline
+early\_data &
+On if 0-RTT early data is enabled; otherwise Off. \\
+\hline
+ext.early\_data &
+Client: On if server accepted 0-RTT data (requires \texttt{EndOfEarlyData}); otherwise Off.
+Server: On if accepting 0-RTT data, expecting \texttt{EndOfEarlyData} from client. \\
+\hline
+cert\_request &
+Client: On if \texttt{CertificateRequest} received (must send \texttt{Certificate}); otherwise Off. 
+Server: On if client authentication required (send \texttt{CertificateRequest}); otherwise Off. \\
+\hline
+empty\_cert &
+Client: On if sending empty \texttt{Certificate} (no \texttt{CertificateVerify}); otherwise Off. 
+Server: On if empty \texttt{Certificate} received (no \texttt{CertificateVerify} expected). \\
+\hline
+key\_update &
+On if client/server exchange \texttt{KeyUpdate}; otherwise Off. \\
+\hline
+post\_handshake\_auth &
+Client: On if post-handshake authentication accepted (may send \texttt{Certificate} later).
+Server: On if it allows post-handshake authentication (may send \texttt{CertificateRequest}). \\
+\hline
+new\_session\_ticket &
+Server: On if sending \texttt{NewSessionTicket} (token for PSK derivation in future sessions). \\
+\hline
+\end{tabular}
+\end{table}
+
+
+
+
+
+\subsection{握手消息}
+在 TLS 1.3 中，客户端和服务器之间的握手消息交换取决于它们选择的协商参数和启用的功能。图 \ref{Fig:fig1} 显示了 TLS 1.3 的握手流程。在初始握手阶段，客户端首先发送 \texttt{ClientHello}。当启用中间设备兼容模式（\texttt{middlebox\_compatibility\_mode=On}）时，客户端和服务器在发送 \texttt{ClientHello} 与 \texttt{ServerHello} 之后，可能会各自发送一条 \texttt{ChangeCipherSpec} 消息，以保持对 TLS 1.2 的兼容性。如果客户端提供的密钥组不被服务器接受，会触发 \texttt{HelloRetryRequest}，客户端需重新发送 \texttt{ClientHello}，服务器随后生成匹配的 \texttt{ServerHello}。在身份认证阶段，如果未启用预共享密钥（\texttt{psk\_mode = Off}），服务器通过 \texttt{Certificate} 与 \texttt{CertificateVerify} 消息完成自身身份验证。当服务器要求客户端提供证书（\texttt{cert\_request = On}）并未启用握手后认证（\texttt{post\_handshake\_auth = Off}）时，会发送 \texttt{CertificateRequest}，客户端响应 \texttt{Certificate}，并在非空证书（\texttt{empty\_cert = Off}）情况下发送 \texttt{CertificateVerify}。服务器通过 \texttt{ServerFinished} 标记握手阶段结束，客户端通过 \texttt{ClientFinished} 完成确认。而在启用 PSK 模式的情况下，身份验证过程被简化，双方仅通过 \texttt{Finished} 消息中的握手上下文哈希完成认证，无需交换证书和签名。在密钥更新阶段，当启用 \texttt{key\_update = On} 时，客户端或服务器会主动发送 \texttt{KeyUpdate} 消息，以提醒对方更新发送的加密密钥，保证长期通信的前向安全性。如果服务器启用会话恢复，它会下发 \texttt{NewSessionTicket} 消息，使客户端能够在未来连接中快速建立安全上下文。当启用后握手认证时（\texttt{post\_handshake\_auth = On}），服务器会在主握手完成后发送 \texttt{CertificateRequest} 消息，客户端则以 \texttt{Certificate} 消息进行响应。若客户端选择发送空证书（即 \texttt{empty\_cert=On}），则不会发送 \texttt{CertificateVerify} 消息，因为其中原本应包含的私钥签名在这种情况下不存在。
+
+% 在开启握手后认证场景时，如果客户端响应非空证书，它仍会发送完整的 \texttt{Certificate} 与 \texttt{CertificateVerify}，确保双向认证的完整性。整体流程通过 \texttt{ChangeCipherSpec} 与 \texttt{Finished} 消息保证每轮握手的完整性，并结合条件触发机制，使 TLS 1.3 在不同场景下既支持多轮会话恢复和密钥更新，又允许在握手后实现动态双向认证，从而维持加密上下文的一致性和安全性。
+
+\begin{figure}
+    \centering
+    \includegraphics[width=0.85\textwidth]{Figures/fig1.png}
+    \caption{TLS 1.3 handshake message}
+    \label{Fig:fig1}
+\end{figure}
+
+
+\subsection{握手状态机}
+TLS 1.3 的握手状态机可以表示为一个有向图 D。其中，节点集合 N 表示所有可能的握手状态，边集合 E 表示协议中允许的状态转移。每条边从一个源状态指向其后继状态，并将对应的握手消息类型记录为边的属性。来自客户端的消息用紫色文本表示，来自服务器的消息用绿色文本表示。对于具有多个出边的节点，实际执行时选择哪一条边取决于该状态下的协商参数取值。TLS 1.3 状态机的执行从初始状态 \texttt{initial} 开始，在给定一组具体的握手协商参数的情况下，通过迭代地选择有效的出边逐步推进，直至握手完成，如图 \ref{Fig:fig4}所示。
+
+\begin{figure}
+    \centering
+    \includegraphics[width=1.1\textwidth]{Figures/fig2.png}
+    \caption{TLS 1.3 state machine}
+    \label{Fig:fig2}
+\end{figure}
+
+
+
+
